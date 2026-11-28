@@ -1,4 +1,4 @@
-# Rimbun
+# <img src="web/src/assets/rimbun-logo.svg" alt="" width="36" height="36" /> Rimbun
 
 Rimbun is an experimental collaborative writing platform for section-based documents with competing published versions.
 

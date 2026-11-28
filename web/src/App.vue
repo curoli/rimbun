@@ -5,6 +5,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "./stores/auth";
 import { useSiteStore } from "./stores/site";
 import { getDocument } from "./api/documents";
+import rimbunLogo from "./assets/rimbun-logo.svg";
 import LanguageSelector from "./components/LanguageSelector.vue";
 import { resetDocumentLanguage, setDocumentLanguage } from "./i18n";
 
@@ -99,7 +100,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="app-shell">
     <header v-if="!isAuthPage" class="topbar">
-      <RouterLink class="brand" to="/">{{ site.brandName }}</RouterLink>
+      <RouterLink class="brand" to="/">
+        <img class="brand-logo" :src="rimbunLogo" alt="" width="36" height="36" />
+        <span>{{ site.brandName }}</span>
+      </RouterLink>
       <div class="topbar-meta">
         <LanguageSelector />
         <div v-if="auth.user" ref="accountMenuRef" class="account-menu">
@@ -516,10 +520,23 @@ select {
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
   font-size: 1.1rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.brand-logo {
+  display: block;
+  flex: none;
+}
+
+.brand span {
+  overflow-wrap: anywhere;
 }
 
 .topbar-meta {
