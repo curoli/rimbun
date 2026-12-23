@@ -1,4 +1,5 @@
 import { defineStore } from "pinia";
+import { toRaw } from "vue";
 
 import * as authApi from "../api/auth";
 import { ApiError, setActiveSessionToken } from "../api/client";
@@ -22,6 +23,32 @@ type AuthState = {
   hydrated: boolean;
   sessionChecked: boolean;
 };
+
+// Auth requests share one active session header. Keep pending work per store,
+// outside reactive/persisted state, and serialize changes to that header.
+// The raw Pinia $state is stable across component/action proxies.
+type AuthOperation = {
+  promise: Promise<void>;
+  restoreController?: AbortController;
+};
+const authOperations = new WeakMap<object, AuthOperation>();
+
+function queueAuthOperation(
+  store: object,
+  operation: () => Promise<void>,
+  restoreController?: AbortController,
+): Promise<void> {
+  const previous = authOperations.get(store);
+  // An explicit session change must not wait on a stalled, obsolete /me.
+  if (!restoreController) previous?.restoreController?.abort();
+  const promise = (previous?.promise.catch(() => undefined) ?? Promise.resolve()).then(operation);
+  authOperations.set(store, { promise, restoreController });
+  const cleanup = () => {
+    if (authOperations.get(store)?.promise === promise) authOperations.delete(store);
+  };
+  void promise.then(cleanup, cleanup);
+  return promise;
+}
 
 function isUser(value: unknown): value is User {
   if (!value || typeof value !== "object") {
@@ -171,122 +198,148 @@ export const useAuthStore = defineStore("auth", {
     },
     async restoreSession() {
       this.hydrateFromStorage();
-      if (this.isLoading || this.sessionChecked) {
-        return;
-      }
+      // App and page guards may call restoreSession together. Await the shared
+      // operation (including a newer explicit change, if one was queued).
+      for (;;) {
+        const pending = authOperations.get(toRaw(this.$state));
+        if (pending) {
+          try {
+            await pending.promise;
+          } catch {
+            // Explicit auth actions report their own errors. A guard still
+            // needs to check the resulting session, or restore it if unchecked.
+          }
+          continue;
+        }
+        if (this.sessionChecked) return;
 
-      this.isLoading = true;
-      this.error = null;
-      try {
-        setActiveSessionToken(this.activeSessionToken);
-        try {
-          this.user = await authApi.me();
-          if (this.activeSessionToken && this.user) {
-            this.updateCurrentUser(this.user);
-          }
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 401 && this.activeSessionToken) {
-            const staleSessionToken = this.activeSessionToken;
-            this.removeAccount(staleSessionToken);
-            this.activeSessionToken = null;
+        const controller = new AbortController();
+        const { signal } = controller;
+        await queueAuthOperation(toRaw(this.$state), async () => {
+          if (signal.aborted) return;
+          this.isLoading = true;
+          this.error = null;
+          try {
+            setActiveSessionToken(this.activeSessionToken);
+            let user: User;
+            try {
+              user = await authApi.me(signal);
+            } catch (error) {
+              if (signal.aborted) return;
+              if (error instanceof ApiError && error.status === 401 && this.activeSessionToken) {
+                this.removeAccount(this.activeSessionToken);
+                setActiveSessionToken(null);
+                user = await authApi.me(signal);
+              } else {
+                throw error;
+              }
+            }
+            if (signal.aborted) return;
+            this.updateCurrentUser(user);
+          } catch (error) {
+            if (signal.aborted) return;
+            if (!(error instanceof ApiError) || error.status !== 401) {
+              this.error = error instanceof Error ? error.message : "Session restore failed";
+            }
+            if (this.activeSessionToken) this.removeAccount(this.activeSessionToken);
             setActiveSessionToken(null);
-            this.user = await authApi.me();
-          } else {
-            throw error;
+            this.user = null;
+          } finally {
+            if (!signal.aborted) this.sessionChecked = true;
+            this.isLoading = false;
           }
-        }
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 401) {
-          this.error = error instanceof Error ? error.message : "Session restore failed";
-        }
-        if (this.activeSessionToken) {
-          this.removeAccount(this.activeSessionToken);
-        }
-        setActiveSessionToken(null);
-        this.user = null;
-      } finally {
-        this.sessionChecked = true;
-        this.isLoading = false;
+        }, controller);
       }
     },
     async login(payload: LoginPayload) {
-      this.hydrateFromStorage();
-      this.isLoading = true;
-      this.error = null;
-      try {
-        const authSession = await authApi.login(payload);
-        this.storeAccount(authSession);
-        this.sessionChecked = true;
-      } catch (error) {
-        this.error = error instanceof Error ? error.message : "Login failed";
-        throw error;
-      } finally {
-        this.isLoading = false;
-      }
+      return queueAuthOperation(toRaw(this.$state), async () => {
+        this.hydrateFromStorage();
+        this.isLoading = true;
+        this.error = null;
+        try {
+          const authSession = await authApi.login(payload);
+          this.storeAccount(authSession);
+          this.sessionChecked = true;
+        } catch (error) {
+          this.error = error instanceof Error ? error.message : "Login failed";
+          throw error;
+        } finally {
+          this.isLoading = false;
+        }
+      });
     },
     async register(payload: RegisterPayload) {
-      this.hydrateFromStorage();
-      this.isLoading = true;
-      this.error = null;
-      try {
-        const authSession = await authApi.register(payload);
-        this.storeAccount(authSession);
-        this.sessionChecked = true;
-      } catch (error) {
-        this.error = error instanceof Error ? error.message : "Registration failed";
-        throw error;
-      } finally {
-        this.isLoading = false;
-      }
+      return queueAuthOperation(toRaw(this.$state), async () => {
+        this.hydrateFromStorage();
+        this.isLoading = true;
+        this.error = null;
+        try {
+          const authSession = await authApi.register(payload);
+          this.storeAccount(authSession);
+          this.sessionChecked = true;
+        } catch (error) {
+          this.error = error instanceof Error ? error.message : "Registration failed";
+          throw error;
+        } finally {
+          this.isLoading = false;
+        }
+      });
     },
     async switchAccount(sessionToken: string) {
-      this.hydrateFromStorage();
-      this.isLoading = true;
-      this.error = null;
-      try {
-        this.activeSessionToken = sessionToken;
-        setActiveSessionToken(sessionToken);
-        const user = await authApi.me();
-        this.updateCurrentUser(user);
-        this.sessionChecked = true;
-      } catch (error) {
-        this.removeAccount(sessionToken);
-        setActiveSessionToken(this.activeSessionToken);
-        this.error = error instanceof Error ? error.message : "Account switch failed";
-        throw error;
-      } finally {
-        this.isLoading = false;
-      }
-    },
-    async logout() {
-      this.hydrateFromStorage();
-      this.isLoading = true;
-      this.error = null;
-      const currentSessionToken = this.activeSessionToken;
-      try {
-        await authApi.logout();
-        if (currentSessionToken) {
-          this.removeAccount(currentSessionToken);
-        }
-        const nextAccount = this.availableAccounts[this.availableAccounts.length - 1] ?? null;
-        if (nextAccount) {
-          this.activeSessionToken = nextAccount.sessionToken;
-          setActiveSessionToken(nextAccount.sessionToken);
+      return queueAuthOperation(toRaw(this.$state), async () => {
+        this.hydrateFromStorage();
+        this.isLoading = true;
+        this.error = null;
+        try {
+          this.sessionChecked = false;
+          this.user = null;
+          this.activeSessionToken = sessionToken;
+          setActiveSessionToken(sessionToken);
           const user = await authApi.me();
           this.updateCurrentUser(user);
-        } else {
-          this.activeSessionToken = null;
-          this.user = null;
-          setActiveSessionToken(null);
-          persistAccounts(this.availableAccounts, this.activeSessionToken);
+          this.sessionChecked = true;
+        } catch (error) {
+          this.removeAccount(sessionToken);
+          setActiveSessionToken(this.activeSessionToken);
+          this.error = error instanceof Error ? error.message : "Account switch failed";
+          throw error;
+        } finally {
+          this.isLoading = false;
         }
-        this.sessionChecked = true;
-      } catch (error) {
-        this.error = error instanceof Error ? error.message : "Logout failed";
-        throw error;
-      } finally {
-        this.isLoading = false;
-      }
+      });
+    },
+    async logout() {
+      return queueAuthOperation(toRaw(this.$state), async () => {
+        this.hydrateFromStorage();
+        this.isLoading = true;
+        this.error = null;
+        const currentSessionToken = this.activeSessionToken;
+        try {
+          await authApi.logout();
+          this.sessionChecked = false;
+          this.user = null;
+          if (currentSessionToken) {
+            this.removeAccount(currentSessionToken);
+          }
+          const nextAccount = this.availableAccounts[this.availableAccounts.length - 1] ?? null;
+          if (nextAccount) {
+            this.activeSessionToken = nextAccount.sessionToken;
+            setActiveSessionToken(nextAccount.sessionToken);
+            const user = await authApi.me();
+            this.updateCurrentUser(user);
+          } else {
+            this.activeSessionToken = null;
+            setActiveSessionToken(null);
+            persistAccounts(this.availableAccounts, this.activeSessionToken);
+          }
+          this.sessionChecked = true;
+        } catch (error) {
+          this.error = error instanceof Error ? error.message : "Logout failed";
+          throw error;
+        } finally {
+          this.isLoading = false;
+        }
+      });
     },
   },
 });
