@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { AuthSession, SectionRecord, SectionViewResponse } from "../src/api/types";
 
 type RoutePayload = {
   method: string;
@@ -14,6 +15,17 @@ function parseBody(body: string | null) {
 }
 
 test("login flow restores a session-backed UI state", async ({ page }) => {
+  const session: AuthSession = {
+    user: {
+      id: "user-1",
+      username: "alice",
+      display_name: "Alice",
+      email: "alice@example.test",
+      role: "normal",
+      created_at: "2026-05-05T12:00:00Z",
+    },
+    session_token: "mock-alice-session",
+  };
   let meCalls = 0;
 
   await page.route("**/*", async (route) => {
@@ -31,6 +43,7 @@ test("login flow restores a session-backed UI state", async ({ page }) => {
     if (payload.pathname === "/api/me" && payload.method === "GET") {
       meCalls += 1;
       if (meCalls === 1) {
+        expect(route.request().headers()["x-rimbun-session"]).toBeUndefined();
         await route.fulfill({
           status: 401,
           contentType: "application/json",
@@ -39,16 +52,10 @@ test("login flow restores a session-backed UI state", async ({ page }) => {
         return;
       }
 
+      expect(route.request().headers()["x-rimbun-session"]).toBe(session.session_token);
       await route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify({
-          id: "user-1",
-          username: "alice",
-          display_name: "Alice",
-          email: "alice@example.test",
-          role: "normal",
-          created_at: "2026-05-05T12:00:00Z",
-        }),
+        body: JSON.stringify(session.user),
       });
       return;
     }
@@ -60,14 +67,7 @@ test("login flow restores a session-backed UI state", async ({ page }) => {
       });
       await route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify({
-          id: "user-1",
-          username: "alice",
-          display_name: "Alice",
-          email: "alice@example.test",
-          role: "normal",
-          created_at: "2026-05-05T12:00:00Z",
-        }),
+        body: JSON.stringify(session),
       });
       return;
     }
@@ -99,18 +99,23 @@ test("login flow restores a session-backed UI state", async ({ page }) => {
   await page.locator("form").getByRole("button", { name: "Login" }).click();
 
   await expect(page).toHaveURL("/");
-  await expect(page.getByText("Alice")).toBeVisible();
-  await expect(page.getByText("@alice")).toBeVisible();
-  await expect(page.getByRole("link", { name: "City Notes" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Alice @alice/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /City Notes/ })).toBeVisible();
+  await page.reload();
+  await expect.poll(() => meCalls).toBe(2);
+  await expect(page.getByRole("button", { name: /Alice @alice/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /City Notes/ })).toBeVisible();
 });
 
 test("document page can save drafts and publish updated section versions", async ({ page }) => {
-  let currentView = {
+  let currentView: SectionViewResponse = {
     section: {
       id: "section-1",
       document_id: "doc-1",
       parent_id: null,
       title: "Opening",
+      has_heading: true,
+      has_own_text: true,
       position: 0,
       path: "section-1",
       created_at: "2026-05-05T12:00:00Z",
@@ -139,12 +144,14 @@ test("document page can save drafts and publish updated section versions", async
         superseded_by: null,
       },
     ],
+    submission_comments: [],
     draft: {
       id: "draft-1",
       section_id: "section-1",
       user_id: "user-1",
       base_submission_id: null,
       markdown_content: "Draft baseline",
+      main_comment_markdown: null,
       updated_at: "2026-05-05T12:01:00Z",
     },
     preferred_base_submission_id: null,
@@ -217,6 +224,7 @@ test("document page can save drafts and publish updated section versions", async
 
     if (payload.pathname === "/api/sections/section-1/draft" && payload.method === "PUT") {
       savedDraftBodies.push(payload.body);
+      if (!currentView.draft) throw new Error("Expected a stored draft");
       currentView = {
         ...currentView,
         draft: {
@@ -233,6 +241,7 @@ test("document page can save drafts and publish updated section versions", async
 
     if (payload.pathname === "/api/sections/section-1/publish" && payload.method === "POST") {
       publishBodies.push(payload.body);
+      if (!currentView.draft) throw new Error("Expected a stored draft");
       currentView = {
         ...currentView,
         projection: [
@@ -287,37 +296,47 @@ test("document page can save drafts and publish updated section versions", async
     await route.abort();
   });
 
-  await page.goto("/documents/doc-1");
+  await page.goto("/sections/section-1/edit");
   const editor = page.getByPlaceholder("Write the section content in Markdown.");
+  await expect(editor).toHaveValue("Draft baseline");
   await editor.fill("Freshly revised opening");
   await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect.poll(() => savedDraftBodies.length).toBe(1);
+  await expect(page.getByRole("button", { name: "Save Draft" })).toBeEnabled();
+  await expect(editor).toHaveValue("Freshly revised opening");
   await page.getByRole("button", { name: "Publish" }).click();
+  await expect.poll(() => publishBodies.length).toBe(1);
 
   expect(savedDraftBodies).toEqual([
     {
       base_submission_id: null,
       markdown_content: "Freshly revised opening",
+      main_comment_markdown: null,
     },
   ]);
   expect(publishBodies).toEqual([
     {
       base_submission_id: null,
       markdown_content: "Freshly revised opening",
+      main_comment_markdown: null,
     },
   ]);
 
-  await expect(page.getByText("Alice @alice")).toBeVisible();
+  await expect(page.getByText("Alice @alice", { exact: true })).toBeVisible();
+  await expect(page.locator(".submission-card").getByText("Freshly revised opening", { exact: true })).toBeVisible();
   await expect(page.getByText("Principal Alternatives")).toBeVisible();
   await expect(page.getByText("Bob @bob")).toBeVisible();
 });
 
 test("admin structure controls create and move sections with computed targets", async ({ page }) => {
-  const documentSections = [
+  const documentSections: SectionRecord[] = [
     {
       id: "root-a",
       document_id: "doc-1",
       parent_id: null,
       title: "Root A",
+      has_heading: true,
+      has_own_text: true,
       position: 0,
       path: "root-a",
       created_at: "2026-05-05T12:00:00Z",
@@ -327,6 +346,8 @@ test("admin structure controls create and move sections with computed targets", 
       document_id: "doc-1",
       parent_id: null,
       title: "Root B",
+      has_heading: true,
+      has_own_text: true,
       position: 1,
       path: "root-b",
       created_at: "2026-05-05T12:01:00Z",
@@ -336,12 +357,23 @@ test("admin structure controls create and move sections with computed targets", 
       document_id: "doc-1",
       parent_id: "root-a",
       title: "Child A1",
+      has_heading: true,
+      has_own_text: true,
       position: 0,
       path: "root-a/child-a1",
       created_at: "2026-05-05T12:02:00Z",
     },
   ];
 
+  const document = {
+    id: "doc-1",
+    slug: "city-notes",
+    title: "City Notes",
+    visibility: "authenticated",
+    markdown_policy: {},
+    created_by: "admin-1",
+    created_at: "2026-05-05T12:00:00Z",
+  };
   const createBodies: unknown[] = [];
   const moveBodies: unknown[] = [];
 
@@ -379,47 +411,27 @@ test("admin structure controls create and move sections with computed targets", 
     if (payload.pathname === "/api/documents" && payload.method === "GET") {
       await route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify([]),
+        body: JSON.stringify([document]),
       });
       return;
     }
 
-    if (payload.pathname === "/api/documents/doc-1" && payload.method === "GET") {
+    if (["/api/documents/doc-1", "/api/documents/city-notes"].includes(payload.pathname) && payload.method === "GET") {
       await route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({
-          document: {
-            id: "doc-1",
-            slug: "city-notes",
-            title: "City Notes",
-            visibility: "authenticated",
-            markdown_policy: {},
-            created_by: "admin-1",
-            created_at: "2026-05-05T12:00:00Z",
-          },
+          document,
           sections: documentSections,
         }),
       });
       return;
     }
 
-    if (payload.pathname.startsWith("/api/sections/") && payload.pathname.endsWith("/view") && payload.method === "GET") {
-      const sectionId = payload.pathname.split("/")[3];
-      const section = findSection(sectionId);
-      if (!section) {
-        await route.abort();
-        return;
-      }
-
+    if (payload.pathname.startsWith("/api/sections/") && payload.pathname.endsWith("/compare") && payload.method === "GET") {
       await route.fulfill({
+        status: 404,
         contentType: "application/json",
-        body: JSON.stringify({
-          section,
-          projection: [],
-          active_submissions: [],
-          draft: null,
-          preferred_base_submission_id: null,
-        }),
+        body: JSON.stringify({ error: "No published main submission" }),
       });
       return;
     }
@@ -431,6 +443,8 @@ test("admin structure controls create and move sections with computed targets", 
         document_id: "doc-1",
         parent_id: "root-b",
         title: "Inserted child",
+        has_heading: true,
+        has_own_text: true,
         position: 0,
         path: "root-b/created-child",
         created_at: "2026-05-05T12:10:00Z",
@@ -455,6 +469,8 @@ test("admin structure controls create and move sections with computed targets", 
       const updated = {
         ...section,
         title: (payload.body as { title: string }).title,
+        has_heading: (payload.body as { has_heading: boolean }).has_heading,
+        has_own_text: (payload.body as { has_own_text: boolean }).has_own_text,
         parent_id: (payload.body as { parent_id: string | null }).parent_id,
         position: (payload.body as { position: number }).position,
         path:
@@ -464,6 +480,14 @@ test("admin structure controls create and move sections with computed targets", 
       };
       const index = documentSections.findIndex((candidate) => candidate.id === sectionId);
       documentSections[index] = updated;
+      // Match the server's contiguous sibling ordering after moving a section.
+      for (const parentId of new Set([section.parent_id, updated.parent_id])) {
+        const siblings = documentSections
+          .filter((candidate) => candidate.parent_id === parentId && candidate.id !== updated.id)
+          .sort((left, right) => left.position - right.position);
+        if (parentId === updated.parent_id) siblings.splice(updated.position, 0, updated);
+        siblings.forEach((sibling, position) => { sibling.position = position; });
+      }
       await route.fulfill({
         contentType: "application/json",
         body: JSON.stringify(updated),
@@ -474,34 +498,50 @@ test("admin structure controls create and move sections with computed targets", 
     await route.abort();
   });
 
-  await page.goto("/documents/doc-1");
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /Editor @editor/ })).toBeVisible();
+  await page.getByRole("link", { name: /City Notes/ }).click();
+  await page.getByRole("link", { name: "Outline", exact: true }).click();
+  await expect(page).toHaveURL("/documents/city-notes/outline");
 
-  await page.getByRole("button", { name: "Root B" }).click();
+  await page.getByRole("button", { name: /Root B/ }).click();
   await page.getByPlaceholder("New subsection title").fill("Inserted child");
   await page.getByRole("button", { name: "Add section" }).click();
+  await expect.poll(() => createBodies.length).toBe(1);
+  await expect(page.getByRole("button", { name: /Inserted child/ })).toBeVisible();
 
-  await page.getByRole("button", { name: "Root B" }).click();
+  await page.getByRole("button", { name: /Root B/ }).click();
   await page.getByRole("button", { name: "Move up" }).click();
-  await page.getByRole("button", { name: "Child A1" }).click();
+  await expect.poll(() => moveBodies.length).toBe(1);
+  await expect(page.getByRole("button", { name: /1 Root B/ })).toBeVisible();
+  await page.getByRole("button", { name: /Child A1/ }).click();
   await page.getByRole("button", { name: "Promote" }).click();
+  await expect.poll(() => moveBodies.length).toBe(2);
+  await expect(page.getByRole("button", { name: /3 Child A1/ })).toBeVisible();
 
   expect(createBodies).toEqual([
     {
       parent_id: "root-b",
       title: "Inserted child",
+      has_heading: true,
+      has_own_text: true,
       position: 0,
     },
   ]);
   expect(moveBodies).toEqual([
     {
       title: "Root B",
+      has_heading: true,
+      has_own_text: true,
       parent_id: null,
       position: 0,
     },
     {
       title: "Child A1",
+      has_heading: true,
+      has_own_text: true,
       parent_id: null,
-      position: 1,
+      position: 2,
     },
   ]);
 });
