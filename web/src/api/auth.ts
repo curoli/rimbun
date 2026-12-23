@@ -33,8 +33,8 @@ export function logout() {
   });
 }
 
-export function me() {
-  return apiRequest<User>("/api/me");
+export function me(signal?: AbortSignal) {
+  return apiRequest<User>("/api/me", { signal });
 }
 
 export function updateProfile(payload: { display_name: string }) {
