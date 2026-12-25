@@ -546,7 +546,7 @@ fn builtin_registry() -> ConfigRegistry {
                 "db".to_owned(),
                 ServiceConfig {
                     workdir: Some(".".to_owned()),
-                    bootstrap: Some("docker compose up -d postgres".to_owned()),
+                    bootstrap: Some("./scripts/compose-up-pg18.sh -d postgres".to_owned()),
                     run: Some("docker compose logs -f postgres".to_owned()),
                     stop: Some("docker compose stop postgres >/dev/null".to_owned()),
                     depends_on: Some(vec![]),
@@ -2311,7 +2311,7 @@ fn service_ready(paths: &Paths, profile: &ResolvedProfile, service: ServiceName)
     match service {
         ServiceName::Db => {
             let output = shell_command(
-                "docker compose exec -T postgres pg_isready -U postgres -d postgres",
+                "docker compose exec -T postgres pg_isready -h 127.0.0.1 -U postgres -d postgres",
                 &paths.repo_root,
                 &profile.env,
             )

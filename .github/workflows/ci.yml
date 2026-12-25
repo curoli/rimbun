@@ -6,12 +6,19 @@ on:
     branches: [main]
 
 jobs:
+  pg18-startup:
+    name: PostgreSQL 18 startup guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test-pg18-startup.sh
+
   rust:
     name: Rust tests and Clippy
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18
         env:
           POSTGRES_DB: rimbun_test
           POSTGRES_USER: postgres

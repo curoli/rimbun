@@ -1,14 +1,35 @@
 services:
+  pg18-preflight:
+    image: postgres:18
+    network_mode: none
+    read_only: true
+    environment:
+      PG18_PREFLIGHT_OK: ${PG18_PREFLIGHT_OK:-0}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ "$${PG18_PREFLIGHT_OK}" != 1 ]; then
+          printf '%s\n' 'Start via ./scripts/compose-up-pg18.sh; legacy data must be migrated explicitly.' >&2
+          exit 1
+        fi
   postgres:
-    image: postgres:17
+    image: postgres:18
     environment:
       POSTGRES_DB: rimbun
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
+    depends_on:
+      pg18-preflight:
+        condition: service_completed_successfully
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${RIMBUN_DB_PORT:-5432}:5432"
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres18-data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d rimbun]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
 volumes:
-  postgres-data:
+  postgres18-data:

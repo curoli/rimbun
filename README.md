@@ -57,15 +57,19 @@ What is still intentionally incomplete:
 
 - Rust stable toolchain
 - Node.js and npm
-- Docker with the Compose plugin
+- Docker with the Compose plugin and Python 3 (for the guarded startup helper)
 
 ### 1. Start Postgres
 
 ```bash
-docker compose up -d
+./scripts/compose-up-pg18.sh -d
 ```
 
-This starts the local Postgres defined in [docker-compose.yml](./docker-compose.yml).
+This starts PostgreSQL 18 with its own new named volume. If an earlier PG17
+installation contains data, startup refuses until it has been migrated and
+verified; follow the [upgrade runbook](docs/postgres18-upgrade.md).
+Use the helper rather than direct `docker compose up`. Existing `docker
+compose ps`, `exec`, `stop` and `down` commands still work.
 
 ### 2. Create local environment configuration
 
@@ -451,7 +455,7 @@ Example configuration:
 ```toml
 [fragments.local-docker.services.db]
 workdir = "."
-bootstrap = "docker compose up -d postgres"
+bootstrap = "./scripts/compose-up-pg18.sh -d postgres"
 run = "docker compose logs -f postgres"
 stop = "docker compose stop postgres >/dev/null"
 

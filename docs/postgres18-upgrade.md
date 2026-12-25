@@ -1,4 +1,4 @@
-# PostgreSQL 17 → 18 upgrade runbook (proposal)
+# PostgreSQL 17 → 18 upgrade runbook
 
 Do **not** merge the tag-only Dependabot PR #21 as a migration. This runbook is a
 planning and rehearsal aid, not authorization to upgrade any deployed database.
@@ -8,12 +8,40 @@ changes.
 
 ## Select the actual deployment
 
-The development Compose service currently persists PG17 at
+The previous development Compose service persisted PG17 at
 `postgres-data:/var/lib/postgresql/data`. PG18's official image expects a new
-volume mounted at `/var/lib/postgresql` (data at `18/docker`). A tag replacement
-alone is insufficient; use a **new explicitly named volume** such as
-`postgres18-data`, and retain the old project/volume untouched. Do not copy
-PG17's physical files into PG18, and never run `compose down -v`.
+volume mounted at `/var/lib/postgresql` (data at `18/docker`). A tag replacement alone is insufficient. The default development Compose
+configuration now uses PostgreSQL 18 and a separate named volume
+`postgres18-data:/var/lib/postgresql`. The legacy project volume
+`<project>_postgres-data` is never managed by the new Compose file and is never
+mounted by PG18. Retain the old project/volume untouched. Do not copy PG17's
+physical files into PG18, and never run `compose down -v` on a data-bearing
+project (it removes that project's currently managed data).
+
+For normal development start through `./scripts/compose-up-pg18.sh -d postgres`.
+The helper resolves the Compose project and exact target mounts. It checks legacy
+volumes using a networkless utility with read-only mounts and refuses to start
+if legacy files are present. The default Compose dependency rejects accidental
+direct `docker compose up` without the helper. `rimbunctl` local-docker
+bootstrap calls this helper. The helper requires Python 3 and Docker Compose.
+Do not set its internal startup marker by hand; custom project names/overrides
+must be verified against the actual legacy volumes.
+
+After an explicitly authorized backup/restore and verification, start
+with `PG18_LEGACY_MIGRATION_CONFIRMED=1 ./scripts/compose-up-pg18.sh -d postgres`
+using the exact project containing the restored target volume. This flag is an
+operator confirmation, not evidence that the dump or contents were checked;
+the helper additionally requires a PG18 target data directory initialized in
+the new volume. Do not use the flag to initialize a blank replacement database.
+Before preparing a real target, stop all source services, protect the old
+volumes, and confirm their resolved names. Use an isolated restore project
+first; if preparing the intended default target volume explicitly, an operator
+may start **only** the target `postgres` service with dependency startup disabled
+(`docker compose up -d --wait --no-deps postgres`), after checking the exact
+project and volume names. This is a migration-preparation step, not normal
+startup; it must never be used on an unverified project. Restore/verify the
+database before enabling the normal startup helper or any app service. Preserve
+the prior PG17 Compose config and matching original volumes for rollback.
 
 The [single-host production design](production-single-host.md) uses native
 PostgreSQL on Linux, not this Compose service. Its one instance can serve
@@ -115,7 +143,7 @@ docker compose -p rimbun-pg18-rehearsal -f compose.pg18-rehearsal.yaml up -d --w
 The test database URL is
 `postgres://postgres:postgres@127.0.0.1:55438/rimbun`. Use a separate test
 checkout and point the application/fixtures explicitly at that URL; don't
-run the usual profile-start command, which would start the default PG17
+run the usual profile-start command, which would start the default guarded PG18
 Compose service on 5432. For the workspace integration suite, export
 `TEST_DATABASE_URL` to that synthetic URL and set
 `RIMBUN_REQUIRE_TEST_DATABASE=1`; run
@@ -124,15 +152,15 @@ so do not run it against a migration target that you intend to preserve.
 After a synthetic test, stop only this explicitly named rehearsal project;
 retain the volume if you need persistence evidence.
 
-## Repository follow-up
+## Repository gates
 
-A future candidate PR should change both the Compose image and its named
-volume/parent mount, and change or matrix the existing CI PostgreSQL service to
-exercise PG18. Add a synthetic, isolated persistence rehearsal demonstrating
-container recreation, dump/restore, source retention and post-restore reads and
-writes. The development change and the native production cutover are separate
-decisions. Until the candidate and operational rehearsal pass review, keep
-the current PG17 setup.
+The default development Compose service and CI PostgreSQL service use PG18.
+The isolated synthetic fixture supports container recreation, dump/restore,
+source retention and post-restore read/write checks. The guarded startup helper
+is separately validated with disposable old/new volumes. Development defaults
+and a real native production cutover are separate decisions. No real-data
+migration or removal of legacy volumes is authorized by accepting these
+repository changes.
 
 References: [official PostgreSQL image](https://hub.docker.com/_/postgres),
 [pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html),
