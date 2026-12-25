@@ -546,7 +546,7 @@ fn builtin_registry() -> ConfigRegistry {
                 "db".to_owned(),
                 ServiceConfig {
                     workdir: Some(".".to_owned()),
-                    bootstrap: Some("docker compose up -d postgres".to_owned()),
+                    bootstrap: Some("./scripts/compose-up-pg18.sh -d postgres".to_owned()),
                     run: Some("docker compose logs -f postgres".to_owned()),
                     stop: Some("docker compose stop postgres >/dev/null".to_owned()),
                     depends_on: Some(vec![]),
@@ -2310,13 +2310,37 @@ fn http_service_ready(port: u16, path: &str) -> bool {
 fn service_ready(paths: &Paths, profile: &ResolvedProfile, service: ServiceName) -> Result<bool> {
     match service {
         ServiceName::Db => {
-            let output = shell_command(
-                "docker compose exec -T postgres pg_isready -U postgres -d postgres",
+            // The local backend must connect to this exact published Compose
+            // endpoint, not another database on a different host/socket/port.
+            let Some(options) = profile
+                .env
+                .get("DATABASE_URL")
+                .and_then(|url| url.parse::<sqlx::postgres::PgConnectOptions>().ok())
+            else {
+                return Ok(false);
+            };
+            if options.get_host() != "127.0.0.1" || options.get_socket().is_some() {
+                return Ok(false);
+            }
+            let published = shell_command(
+                "docker compose port postgres 5432",
                 &paths.repo_root,
                 &profile.env,
             )
             .output()?;
-            Ok(output.status.success())
+            if !published.status.success()
+                || String::from_utf8_lossy(&published.stdout).trim()
+                    != format!("127.0.0.1:{}", options.get_port())
+            {
+                return Ok(false);
+            }
+            let output = shell_command(
+                "docker compose exec -T -e PGPASSWORD=postgres postgres psql -h 127.0.0.1 -U postgres -d postgres -tAc \"SELECT current_setting('server_version_num')::integer / 10000 = 18 AND current_setting('data_directory') = '/var/lib/postgresql/18/docker'\"",
+                &paths.repo_root,
+                &profile.env,
+            )
+            .output()?;
+            Ok(output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "t")
         }
         ServiceName::Embedding => Ok(expected_service_port(profile, service)
             .is_some_and(|port| http_service_ready(port, "/health"))),
@@ -2780,7 +2804,7 @@ fn ensure_db_running(
     }
 
     if service_status(paths, ServiceName::Db)? {
-        return Ok(());
+        return wait_for_service_ready(paths, profile, ServiceName::Db);
     }
 
     start_service(registry, paths, profile, ServiceName::Db)
