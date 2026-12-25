@@ -12,7 +12,7 @@ services:
     volumes:
       - postgres18-rehearsal-data:/var/lib/postgresql
     healthcheck:
-      test: [CMD-SHELL, 'pg_isready -U postgres -d rimbun']
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U postgres -d rimbun']
       interval: 3s
       timeout: 3s
       retries: 20
