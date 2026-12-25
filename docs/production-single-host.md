@@ -64,7 +64,11 @@ sudo apt install -y \
 Also install:
 
 - Rust toolchain
-- Node.js and npm
+- Node.js 24 LTS (24.11.0 or newer within the 24.x line) and its bundled npm
+  on any host that builds the frontend. Verify `node --version` before building.
+  Existing hosts should select Node.js 24 for the build user before the next
+  frontend deploy; the running Rust services and published static assets do not
+  require Node.js.
 
 ## Suggested Directory Layout
 
@@ -145,7 +149,7 @@ From the repository root:
 ```bash
 cargo build --release -p rimbun-api -p rimbun-embedding-service
 cd web
-npm install
+npm ci
 npm run build
 ```
 
@@ -224,7 +228,7 @@ cd /srv/rimbun/repo
 git pull
 cargo build --release -p rimbun-api -p rimbun-embedding-service
 cd web
-npm install
+npm ci
 npm run build
 rsync -a --delete dist/ /srv/rimbun/sites/quran-prod/current/
 cd ..

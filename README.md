@@ -56,7 +56,9 @@ What is still intentionally incomplete:
 ### Prerequisites
 
 - Rust stable toolchain
-- Node.js and npm
+- Node.js 24 LTS (24.11.0 or newer within the 24.x line) and its bundled npm.
+  Use `cd web && nvm install && nvm use` if you manage Node.js with nvm;
+  verify your version with `node --version` before installing dependencies.
 - Docker with the Compose plugin and Python 3 (for the guarded startup helper)
 
 ### 1. Start Postgres
@@ -115,7 +117,7 @@ Notes:
 
 ```bash
 cd web
-npm install
+npm ci
 npm run dev
 ```
 
@@ -485,11 +487,11 @@ depends_on = ["db", "embedding"]
 
 [fragments.project_demo.services.frontend]
 workdir = "web"
-bootstrap = "test -d node_modules || npm install"
+bootstrap = "test -d node_modules || npm ci"
 run = "npm run dev -- --host 127.0.0.1 --port {frontend_port} < /dev/null"
 
 [fragments.project_demo.deployment]
-build = ["cargo build --workspace", "npm run build --prefix web"]
+build = ["cargo build --workspace", "npm ci --prefix web", "npm run build --prefix web"]
 migrate = "{release_dir}/bin/rimbun-migrate"
 retention = 5
 
@@ -638,11 +640,12 @@ Notes:
 
 ```bash
 cd web
-npm install
+npm ci
 npm run build
 ```
 
-This creates static assets in `web/dist/`.
+This creates static assets in `web/dist/`. Node.js 24 is needed on the build
+host; the static site and Rust services do not require Node.js at runtime.
 
 ### 5. Serve the frontend
 
