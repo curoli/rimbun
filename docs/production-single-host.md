@@ -144,6 +144,11 @@ The production profiles do not auto-create databases. Production DB creation is 
 
 ## Build and Frontend Publish
 
+Install frontend build dependencies only when no source-mode development server
+is using this checkout, because `npm ci` replaces `web/node_modules`.
+Published static frontend assets and running Rust services are independent of
+that directory.
+
 From the repository root:
 
 ```bash

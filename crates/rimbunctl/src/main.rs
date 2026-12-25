@@ -633,7 +633,6 @@ fn builtin_registry() -> ConfigRegistry {
             deployment: Some(DeploymentConfig {
                 build: Some(vec![
                     "cargo build --workspace".to_owned(),
-                    "npm ci --include=dev --ignore-scripts --prefix web".to_owned(),
                     "npm run build --prefix web".to_owned(),
                 ]),
                 migrate: Some("{release_dir}/bin/rimbun-migrate".to_owned()),
@@ -4598,11 +4597,12 @@ mod tests {
 
         assert_eq!(
             deployment.build,
-            [
-                "cargo build --workspace",
-                "npm ci --include=dev --ignore-scripts --prefix web",
-                "npm run build --prefix web",
-            ]
+            ["cargo build --workspace", "npm run build --prefix web"]
+        );
+        let frontend = service_config(&profile, ServiceName::Frontend).expect("frontend config");
+        assert_eq!(
+            frontend.bootstrap.as_deref(),
+            Some("test -d node_modules || npm ci --include=dev --ignore-scripts")
         );
         assert_eq!(deployment.migrate, "{release_dir}/bin/rimbun-migrate");
         assert_eq!(deployment.retention, 5);

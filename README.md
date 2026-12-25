@@ -392,6 +392,12 @@ latest backup, the frontend, site settings, the document list, and the first vis
 Set `RIMBUN_CHECK_USERNAME` and `RIMBUN_CHECK_PASSWORD` in the invoking environment to
 also test login and `/api/me`; the temporary session is logged out afterward. Failed checks return
 exit code 1, while unavailable optional checks are reported as `SKIP`.
+Before a frontend deployment, use Node.js 24 and install the locked frontend
+build dependencies with `npm ci --include=dev --ignore-scripts --prefix web`
+from the repository root when no source-mode frontend is using that checkout.
+The deployment command intentionally does not reinstall shared `web/node_modules`;
+this avoids disrupting running source-mode profiles during a release build.
+
 `deploy --dry-run` validates and prints the deployment plan without changing services or data.
 `deploy` refuses a dirty Git worktree by default, prevents concurrent deployments for the same
 profile, creates a verified backup, builds all configured artifacts, stops application services,
@@ -494,7 +500,7 @@ bootstrap = "test -d node_modules || npm ci --include=dev --ignore-scripts"
 run = "npm run dev -- --host 127.0.0.1 --port {frontend_port} < /dev/null"
 
 [fragments.project_demo.deployment]
-build = ["cargo build --workspace", "npm ci --include=dev --ignore-scripts --prefix web", "npm run build --prefix web"]
+build = ["cargo build --workspace", "npm run build --prefix web"]
 migrate = "{release_dir}/bin/rimbun-migrate"
 retention = 5
 
