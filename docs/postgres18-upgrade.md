@@ -63,7 +63,9 @@ ports to loopback only.
    `pg_restore --exit-on-error --create` to restore each database through a
    maintenance database. Keep PG18 private. Check target configurations,
    authentication, ownership, extension versions and collations. Refresh
-   planner statistics with `vacuumdb --analyze-in-stages`; investigate any
+   planner statistics on every restored database using `vacuumdb --all
+   --analyze-in-stages` against the explicitly selected PG18 cluster (or run
+   `vacuumdb --analyze-in-stages` separately per database); investigate any
    collation-version warnings and rebuild affected indexes as required.
 5. Before admitting writes verify all schema/data digests and row counts,
    sequence states, grants, application migration state, and indexes/constraints.
