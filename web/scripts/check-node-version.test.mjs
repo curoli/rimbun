@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { supportsNodeVersion } from "./check-node-version.mjs";
+import { supportsNodeVersion } from "./supported-node-version.mjs";
 
 test("only supported stable Node 24 versions pass the frontend runtime guard", () => {
   for (const version of ["v24.11.0", "v24.11.0+build", "v24.24.0", "v24.99.1"]) {
