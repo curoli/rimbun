@@ -653,13 +653,22 @@ async fn auth_register_me_logout_roundtrip_works_via_session_cookie() {
         .expect("register response");
     assert_eq!(register_response.status(), StatusCode::OK);
     let cookie_header = session_cookie_header(register_response.headers());
+    assert_session_cookie_attributes(register_response.headers(), false);
     let register_body = to_bytes(register_response.into_body(), usize::MAX)
         .await
         .expect("register body");
     let register_json: serde_json::Value =
         serde_json::from_slice(&register_body).expect("register json");
     assert_eq!(register_json["user"]["username"], "alice");
-    assert!(register_json["session_token"].is_string());
+    assert_eq!(
+        cookie_header,
+        format!(
+            "rimbun_session={}",
+            register_json["session_token"]
+                .as_str()
+                .expect("session token")
+        )
+    );
 
     let me_request = Request::builder()
         .method(Method::GET)
@@ -690,6 +699,7 @@ async fn auth_register_me_logout_roundtrip_works_via_session_cookie() {
         .await
         .expect("logout response");
     assert_eq!(logout_response.status(), StatusCode::OK);
+    assert_session_cookie_attributes(logout_response.headers(), true);
 
     let me_after_logout_request = Request::builder()
         .method(Method::GET)
@@ -699,10 +709,71 @@ async fn auth_register_me_logout_roundtrip_works_via_session_cookie() {
         .expect("me after logout request");
 
     let me_after_logout_response = app
+        .clone()
         .oneshot(me_after_logout_request)
         .await
         .expect("me after logout response");
     assert_eq!(me_after_logout_response.status(), StatusCode::UNAUTHORIZED);
+
+    let login_request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "identifier": "alice",
+                "password": "correct horse battery staple"
+            })
+            .to_string(),
+        ))
+        .expect("login request");
+    let login_response = app
+        .clone()
+        .oneshot(login_request)
+        .await
+        .expect("login response");
+    assert_eq!(login_response.status(), StatusCode::OK);
+    assert_session_cookie_attributes(login_response.headers(), false);
+    let new_cookie = session_cookie_header(login_response.headers());
+    assert_ne!(new_cookie, cookie_header);
+    let me_request = Request::builder()
+        .uri("/api/me")
+        .header(header::COOKIE, new_cookie)
+        .body(Body::empty())
+        .expect("me after login request");
+    let me_response = app
+        .oneshot(me_request)
+        .await
+        .expect("me after login response");
+    assert_eq!(me_response.status(), StatusCode::OK);
+}
+
+fn assert_session_cookie_attributes(headers: &HeaderMap, removal: bool) {
+    let raw = headers
+        .get(header::SET_COOKIE)
+        .expect("set-cookie header")
+        .to_str()
+        .expect("set-cookie utf8");
+    let mut parts = raw.split(';').map(str::trim);
+    let token = parts
+        .next()
+        .expect("cookie pair")
+        .strip_prefix("rimbun_session=")
+        .expect("session cookie");
+    let attributes: Vec<_> = parts.map(str::to_ascii_lowercase).collect();
+    for expected in ["path=/", "httponly", "samesite=lax"] {
+        assert!(
+            attributes.iter().any(|a| a == expected),
+            "missing session cookie attribute {expected}"
+        );
+    }
+    if removal {
+        assert!(token.is_empty());
+        assert!(attributes.iter().any(|a| a == "max-age=0"));
+    } else {
+        assert!(!token.is_empty());
+        assert!(!attributes.iter().any(|a| a == "max-age=0"));
+    }
 }
 
 #[tokio::test]
