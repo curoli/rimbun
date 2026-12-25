@@ -620,7 +620,7 @@ fn builtin_registry() -> ConfigRegistry {
                     "frontend".to_owned(),
                     ServiceConfig {
                         workdir: Some("web".to_owned()),
-                        bootstrap: Some("test -d node_modules || npm ci".to_owned()),
+                        bootstrap: Some("test -d node_modules || npm ci --include=dev --ignore-scripts".to_owned()),
                         run: Some(
                             "npm run dev -- --host 127.0.0.1 --port {frontend_port} < /dev/null"
                                 .to_owned(),
@@ -633,7 +633,7 @@ fn builtin_registry() -> ConfigRegistry {
             deployment: Some(DeploymentConfig {
                 build: Some(vec![
                     "cargo build --workspace".to_owned(),
-                    "npm ci --prefix web".to_owned(),
+                    "npm ci --include=dev --ignore-scripts --prefix web".to_owned(),
                     "npm run build --prefix web".to_owned(),
                 ]),
                 migrate: Some("{release_dir}/bin/rimbun-migrate".to_owned()),
@@ -4600,7 +4600,7 @@ mod tests {
             deployment.build,
             [
                 "cargo build --workspace",
-                "npm ci --prefix web",
+                "npm ci --include=dev --ignore-scripts --prefix web",
                 "npm run build --prefix web",
             ]
         );

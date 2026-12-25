@@ -149,7 +149,7 @@ From the repository root:
 ```bash
 cargo build --release -p rimbun-api -p rimbun-embedding-service
 cd web
-npm ci
+npm ci --include=dev --ignore-scripts
 npm run build
 ```
 
@@ -228,7 +228,7 @@ cd /srv/rimbun/repo
 git pull
 cargo build --release -p rimbun-api -p rimbun-embedding-service
 cd web
-npm ci
+npm ci --include=dev --ignore-scripts
 npm run build
 rsync -a --delete dist/ /srv/rimbun/sites/quran-prod/current/
 cd ..

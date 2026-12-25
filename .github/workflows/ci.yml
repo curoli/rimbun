@@ -69,7 +69,8 @@ jobs:
           node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      - run: node --test scripts/check-node-version.test.mjs
+      - run: npm ci --include=dev --ignore-scripts
       - run: npm run build
       - name: Install Chromium for browser regression tests
         run: npx playwright install --with-deps chromium

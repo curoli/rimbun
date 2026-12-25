@@ -117,9 +117,12 @@ Notes:
 
 ```bash
 cd web
-npm ci
+npm ci --include=dev --ignore-scripts
 npm run dev
 ```
+
+The locked install explicitly includes build dependencies and skips dependency
+installation scripts; the normal frontend build/dev/test lifecycle hooks still run.
 
 The Vite dev server proxies `/api` requests to the Rust backend. Open the URL shown by Vite, typically:
 
@@ -487,11 +490,11 @@ depends_on = ["db", "embedding"]
 
 [fragments.project_demo.services.frontend]
 workdir = "web"
-bootstrap = "test -d node_modules || npm ci"
+bootstrap = "test -d node_modules || npm ci --include=dev --ignore-scripts"
 run = "npm run dev -- --host 127.0.0.1 --port {frontend_port} < /dev/null"
 
 [fragments.project_demo.deployment]
-build = ["cargo build --workspace", "npm ci --prefix web", "npm run build --prefix web"]
+build = ["cargo build --workspace", "npm ci --include=dev --ignore-scripts --prefix web", "npm run build --prefix web"]
 migrate = "{release_dir}/bin/rimbun-migrate"
 retention = 5
 
@@ -640,7 +643,7 @@ Notes:
 
 ```bash
 cd web
-npm ci
+npm ci --include=dev --ignore-scripts
 npm run build
 ```
 
