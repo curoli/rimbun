@@ -22,7 +22,7 @@ services:
       pg18-preflight:
         condition: service_completed_successfully
     ports:
-      - "127.0.0.1:${RIMBUN_DB_PORT:-5432}:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres18-data:/var/lib/postgresql
     healthcheck:

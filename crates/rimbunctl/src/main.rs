@@ -2311,12 +2311,12 @@ fn service_ready(paths: &Paths, profile: &ResolvedProfile, service: ServiceName)
     match service {
         ServiceName::Db => {
             let output = shell_command(
-                "docker compose exec -T postgres pg_isready -h 127.0.0.1 -U postgres -d postgres",
+                "docker compose exec -T -e PGPASSWORD=postgres postgres psql -h 127.0.0.1 -U postgres -d postgres -tAc \"SELECT current_setting('server_version_num')::integer / 10000 = 18 AND current_setting('data_directory') = '/var/lib/postgresql/18/docker'\"",
                 &paths.repo_root,
                 &profile.env,
             )
             .output()?;
-            Ok(output.status.success())
+            Ok(output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "t")
         }
         ServiceName::Embedding => Ok(expected_service_port(profile, service)
             .is_some_and(|port| http_service_ready(port, "/health"))),

@@ -24,8 +24,16 @@ volumes using a networkless utility with read-only mounts and refuses to start
 if legacy files are present. The default Compose dependency rejects accidental
 direct `docker compose up` without the helper. `rimbunctl` local-docker
 bootstrap calls this helper. The helper requires Python 3 and Docker Compose.
-Do not set its internal startup marker by hand; custom project names/overrides
-must be verified against the actual legacy volumes.
+Do not set its internal startup marker by hand. The helper uses ordinary
+Compose project/file/`.env` discovery; choose `COMPOSE_PROJECT_NAME` and
+`COMPOSE_FILE` in the environment rather than passing project/file flags to the
+helper. For an existing installation, the project name **must match** its
+original Compose project (inspect the old container's
+`com.docker.compose.project` label and mount names). A renamed checkout may
+otherwise resolve a different, fresh project. The helper rejects unsupported
+storage, PGDATA and PostgreSQL command overrides; review custom deployment
+settings explicitly. Alternate test ports belong only to disposable override
+configurations, not the normal rimbunctl profile.
 
 After an explicitly authorized backup/restore and verification, start
 with `PG18_LEGACY_MIGRATION_CONFIRMED=1 ./scripts/compose-up-pg18.sh -d postgres`
