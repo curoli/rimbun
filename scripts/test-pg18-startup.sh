@@ -74,6 +74,17 @@ YAML
  cat > "$root/unsafe.yaml" <<'YAML'
 services:
   postgres:
+    depends_on:
+      pg18-preflight:
+        condition: service_completed_successfully
+        required: false
+YAML
+ if COMPOSE_FILE="$COMPOSE_FILE:$root/unsafe.yaml" ./scripts/compose-up-pg18.sh -d postgres >"$root/unsafe-optional.log" 2>&1; then exit 1; fi
+ grep -q 'Missing required startup dependency' "$root/unsafe-optional.log"
+
+ cat > "$root/unsafe.yaml" <<'YAML'
+services:
+  postgres:
     command: ["postgres", "-D", "/var/lib/postgresql/alternate"]
 YAML
  if COMPOSE_FILE="$COMPOSE_FILE:$root/unsafe.yaml" ./scripts/compose-up-pg18.sh -d postgres >"$root/unsafe-command.log" 2>&1; then exit 1; fi

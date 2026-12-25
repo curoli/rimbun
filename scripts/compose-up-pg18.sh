@@ -65,8 +65,11 @@ if len(s["postgres"].get("volumes", [])) != 1:
 legacy_names = {p + "_postgres-data"}
 if "postgres-data" in v or any(x.get("name") in legacy_names for x in v.values()):
     raise SystemExit("Legacy volumes must not be managed by the PG18 project")
-if s["postgres"].get("depends_on", {}).get("pg18-preflight", {}).get("condition") != "service_completed_successfully":
-    raise SystemExit("Missing PG18 startup gate")
+def require_dependency(service, name, condition):
+    dependency = s[service].get("depends_on", {}).get(name, {})
+    if dependency.get("condition") != condition or not dependency.get("required", True):
+        raise SystemExit("Missing required startup dependency: " + service + " -> " + name)
+require_dependency("postgres", "pg18-preflight", "service_completed_successfully")
 
 print(p)
 ') || die 'Unsupported Compose layout; review custom deployment before startup.'
