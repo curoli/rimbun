@@ -67,16 +67,19 @@ ports to loopback only.
    collation-version warnings and rebuild affected indexes as required.
 5. Before admitting writes verify all schema/data digests and row counts,
    sequence states, grants, application migration state, and indexes/constraints.
-   Use the same application revision and database interfaces as PG17. Exercise
-   public and authenticated documents, section order, draft/published
-   submissions, excluded moderation, comments/replies, user preferences and
-   embedding/model identity. Validate every production profile individually
-   and check projection queue integrity. Run mutating smoke tests on a
-   disposable clone, not the pre-cutover production target. On a rehearsal
-   prove that a new document edit advances the projection revision and that
-   application restart/worker recovery works. Start real services only after
-   accepting the data checks; keep frontend admission blocked until health checks
-   pass and record the instant at which any PG18 service can write.
+   Keep the actual target limited to read-only database verification until
+   cutover approval. Perform **all application acceptance** on a disposable
+   restored clone, using the same application revision and database interfaces
+   as PG17. Exercise public and authenticated documents, section order,
+   draft/published submissions, excluded moderation, comments/replies, user
+   preferences and embedding/model identity. Validate every production profile
+   individually and check projection queue integrity. Prove that a new document
+   edit advances the projection revision and that restart/worker recovery works.
+   The normal API starts SQLx migrations and the projection worker immediately,
+   even when HTTP ingress is blocked; treat the first real API startup as the
+   write boundary. Start real services only after accepting the target database
+   checks and approving cutover. Keep frontend admission blocked until health
+   checks pass and record the instant of the first service startup.
 6. Reopen access explicitly and monitor error rates, write/read latency,
    worker/projection health and backup completion. Keep the PG17 cluster and
    original backup offline with restricted access for an agreed rollback window.
