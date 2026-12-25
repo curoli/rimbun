@@ -2310,6 +2310,30 @@ fn http_service_ready(port: u16, path: &str) -> bool {
 fn service_ready(paths: &Paths, profile: &ResolvedProfile, service: ServiceName) -> Result<bool> {
     match service {
         ServiceName::Db => {
+            // The local backend must connect to this exact published Compose
+            // endpoint, not another database on a different host/socket/port.
+            let Some(options) = profile
+                .env
+                .get("DATABASE_URL")
+                .and_then(|url| url.parse::<sqlx::postgres::PgConnectOptions>().ok())
+            else {
+                return Ok(false);
+            };
+            if options.get_host() != "127.0.0.1" || options.get_socket().is_some() {
+                return Ok(false);
+            }
+            let published = shell_command(
+                "docker compose port postgres 5432",
+                &paths.repo_root,
+                &profile.env,
+            )
+            .output()?;
+            if !published.status.success()
+                || String::from_utf8_lossy(&published.stdout).trim()
+                    != format!("127.0.0.1:{}", options.get_port())
+            {
+                return Ok(false);
+            }
             let output = shell_command(
                 "docker compose exec -T -e PGPASSWORD=postgres postgres psql -h 127.0.0.1 -U postgres -d postgres -tAc \"SELECT current_setting('server_version_num')::integer / 10000 = 18 AND current_setting('data_directory') = '/var/lib/postgresql/18/docker'\"",
                 &paths.repo_root,
@@ -2780,7 +2804,7 @@ fn ensure_db_running(
     }
 
     if service_status(paths, ServiceName::Db)? {
-        return Ok(());
+        return wait_for_service_ready(paths, profile, ServiceName::Db);
     }
 
     start_service(registry, paths, profile, ServiceName::Db)

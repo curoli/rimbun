@@ -35,7 +35,11 @@ if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", p):
     raise SystemExit("Unexpected Compose project name")
 v = c["volumes"]
 s = c["services"]
+def check_no_shadow(service):
+    if any(s[service].get(key) for key in ("tmpfs", "volumes_from", "configs", "secrets", "devices")):
+        raise SystemExit("Unsupported additional storage override: " + service)
 def check_mount(service, key, dest):
+    check_no_shadow(service)
     mounts = s[service].get("volumes", [])
     matches = [m for m in mounts if m.get("target") == dest]
     if len(matches) != 1 or matches[0].get("type") != "volume" or matches[0].get("source") != key:
@@ -51,6 +55,8 @@ if pg.get("image") != "postgres:18":
     raise SystemExit("Unexpected PostgreSQL image")
 if pg.get("environment", {}).get("PGDATA") not in (None, "/var/lib/postgresql/18/docker"):
     raise SystemExit("Unexpected PGDATA override")
+if any(pg.get("environment", {}).get(key) for key in ("POSTGRES_INITDB_ARGS", "POSTGRES_INITDB_WALDIR")):
+    raise SystemExit("Unexpected PostgreSQL initialization/storage override")
 if pg.get("entrypoint") is not None or pg.get("command") is not None:
     raise SystemExit("Unexpected PostgreSQL startup command override")
 check_mount("postgres", "postgres18-data", "/var/lib/postgresql")
