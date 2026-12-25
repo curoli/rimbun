@@ -620,7 +620,7 @@ fn builtin_registry() -> ConfigRegistry {
                     "frontend".to_owned(),
                     ServiceConfig {
                         workdir: Some("web".to_owned()),
-                        bootstrap: Some("test -d node_modules || npm install".to_owned()),
+                        bootstrap: Some("test -d node_modules || npm ci --include=dev --ignore-scripts".to_owned()),
                         run: Some(
                             "npm run dev -- --host 127.0.0.1 --port {frontend_port} < /dev/null"
                                 .to_owned(),
@@ -4595,7 +4595,15 @@ mod tests {
         let profile = resolve_profile(&builtin_registry(), "dev").expect("resolve dev profile");
         let deployment = deployment_config(&profile).expect("resolve deployment configuration");
 
-        assert_eq!(deployment.build.len(), 2);
+        assert_eq!(
+            deployment.build,
+            ["cargo build --workspace", "npm run build --prefix web"]
+        );
+        let frontend = service_config(&profile, ServiceName::Frontend).expect("frontend config");
+        assert_eq!(
+            frontend.bootstrap.as_deref(),
+            Some("test -d node_modules || npm ci --include=dev --ignore-scripts")
+        );
         assert_eq!(deployment.migrate, "{release_dir}/bin/rimbun-migrate");
         assert_eq!(deployment.retention, 5);
         assert_eq!(deployment.artifacts.len(), 5);

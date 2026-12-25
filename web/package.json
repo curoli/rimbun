@@ -3,7 +3,13 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": ">=24.11.0 <25"
+  },
   "scripts": {
+    "predev": "node scripts/check-node-version.mjs",
+    "prebuild": "node scripts/check-node-version.mjs",
+    "pretest:e2e": "node scripts/check-node-version.mjs",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "test:e2e": "playwright test"

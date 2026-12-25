@@ -56,7 +56,9 @@ What is still intentionally incomplete:
 ### Prerequisites
 
 - Rust stable toolchain
-- Node.js and npm
+- Node.js 24 LTS (24.11.0 or newer within the 24.x line) and its bundled npm.
+  Use `cd web && nvm install && nvm use` if you manage Node.js with nvm;
+  verify your version with `node --version` before installing dependencies.
 - Docker with the Compose plugin and Python 3 (for the guarded startup helper)
 
 ### 1. Start Postgres
@@ -115,9 +117,12 @@ Notes:
 
 ```bash
 cd web
-npm install
+npm ci --include=dev --ignore-scripts
 npm run dev
 ```
+
+The locked install explicitly includes build dependencies and skips dependency
+installation scripts; the normal frontend build/dev/test lifecycle hooks still run.
 
 The Vite dev server proxies `/api` requests to the Rust backend. Open the URL shown by Vite, typically:
 
@@ -387,6 +392,12 @@ latest backup, the frontend, site settings, the document list, and the first vis
 Set `RIMBUN_CHECK_USERNAME` and `RIMBUN_CHECK_PASSWORD` in the invoking environment to
 also test login and `/api/me`; the temporary session is logged out afterward. Failed checks return
 exit code 1, while unavailable optional checks are reported as `SKIP`.
+Before a frontend deployment, use Node.js 24 and install the locked frontend
+build dependencies with `npm ci --include=dev --ignore-scripts --prefix web`
+from the repository root when no source-mode frontend is using that checkout.
+The deployment command intentionally does not reinstall shared `web/node_modules`;
+this avoids disrupting running source-mode profiles during a release build.
+
 `deploy --dry-run` validates and prints the deployment plan without changing services or data.
 `deploy` refuses a dirty Git worktree by default, prevents concurrent deployments for the same
 profile, creates a verified backup, builds all configured artifacts, stops application services,
@@ -485,7 +496,7 @@ depends_on = ["db", "embedding"]
 
 [fragments.project_demo.services.frontend]
 workdir = "web"
-bootstrap = "test -d node_modules || npm install"
+bootstrap = "test -d node_modules || npm ci --include=dev --ignore-scripts"
 run = "npm run dev -- --host 127.0.0.1 --port {frontend_port} < /dev/null"
 
 [fragments.project_demo.deployment]
@@ -638,11 +649,12 @@ Notes:
 
 ```bash
 cd web
-npm install
+npm ci --include=dev --ignore-scripts
 npm run build
 ```
 
-This creates static assets in `web/dist/`.
+This creates static assets in `web/dist/`. Node.js 24 is needed on the build
+host; the static site and Rust services do not require Node.js at runtime.
 
 ### 5. Serve the frontend
 
