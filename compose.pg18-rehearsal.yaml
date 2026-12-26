@@ -2,7 +2,7 @@
 name: rimbun-pg18-rehearsal
 services:
   postgres:
-    image: postgres:18
+    image: postgres:19
     environment:
       POSTGRES_DB: rimbun
       POSTGRES_USER: postgres
