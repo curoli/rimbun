@@ -31,8 +31,9 @@ project=$(printf '%s' "$config" | python3 -c '
 import json, sys, re
 c = json.load(sys.stdin)
 p = c["name"]
-if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", p):
-    raise SystemExit("Unexpected Compose project name")
+if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*-pg19", p):
+    raise SystemExit("PG19 Compose project must end in -pg19 (use the old project name plus -pg19)")
+legacy_project = p[:-len("-pg19")]
 v = c["volumes"]
 s = c["services"]
 def check_no_shadow(service):
@@ -69,7 +70,7 @@ check_mount("postgres", "postgres19-data", "/var/lib/postgresql")
 if len(s["postgres"].get("volumes", [])) != 1:
     raise SystemExit("Unexpected additional PostgreSQL mount")
 legacy_keys = {"postgres-data", "postgres18-data"}
-legacy_names = {p + "_" + key for key in legacy_keys}
+legacy_names = {project + "_" + key for project in (legacy_project, p) for key in legacy_keys}
 if legacy_keys.intersection(v) or any(x.get("name") in legacy_names for x in v.values()):
     raise SystemExit("Legacy volumes must not be managed by the PG19 project")
 def require_dependency(service, name, condition):
@@ -81,9 +82,26 @@ require_dependency("postgres", "pg19-preflight", "service_completed_successfully
 print(p)
 ') || die 'Unsupported Compose layout; review custom deployment before startup.'
 unset config
+legacy_project=${project%-pg19}
+# Compose implementations may remove all volumes labeled with the selected
+# project on down -v, even if not listed in the current file. Never reuse the
+# old project identity itself. Refuse unknown volumes in the new namespace.
 # A failed Docker query is not the same as an absent volume.
 volumes=$(docker volume ls --format '{{.Name}}') || die 'Cannot inspect Docker volumes safely.'
 exists() { printf '%s\n' "$volumes" | grep -Fxq -- "$1"; }
+target_db_volume="${project}_postgres19-data"
+if exists "${project}_postgres-data" || exists "${project}_postgres18-data"; then
+  die 'The PG19 project namespace already contains a legacy volume; choose the old project name plus a new -pg19 suffix.'
+fi
+owned=$(docker volume ls --filter "label=com.docker.compose.project=$project" --format '{{.Name}}') || die 'Cannot inspect Docker project volumes safely.'
+# Docker volume names cannot contain whitespace.
+for name in $owned; do
+  [ "$name" = "$target_db_volume" ] || die 'The PG19 project namespace already owns unexpected storage; review the project identity before startup.'
+done
+if exists "$target_db_volume"; then
+  identity=$(docker volume inspect --format '{{index .Labels "com.docker.compose.project"}} {{index .Labels "com.docker.compose.volume"}}' "$target_db_volume") || die 'Could not verify PG19 target ownership.'
+  [ "$identity" = "$project postgres19-data" ] || die 'Unexpected PG19 target volume ownership; prepare it with the PG19 Compose project.'
+fi
 local_volume() {
   info=$(docker volume inspect --format '{{.Driver}} {{json .Options}}' "$1") || return 1
   case "$info" in
@@ -118,14 +136,14 @@ probe() {
       fi
     ' sh "$mode"
 }
-# Inspect both prior volume conventions. Neither volume is part of the current
-# Compose model, even if it is empty; fail closed if inspection is unavailable.
-legacy17=$(probe "${project}_postgres-data" nonempty) || die 'Could not safely inspect legacy PG17 database volume.'
-legacy18=$(probe "${project}_postgres18-data" nonempty) || die 'Could not safely inspect legacy PG18 database volume.'
+# Inspect both prior volume conventions in the distinct old project. Neither
+# volume is owned by current Compose; fail closed if inspection is unavailable.
+legacy17=$(probe "${legacy_project}_postgres-data" nonempty) || die 'Could not safely inspect legacy PG17 database volume.'
+legacy18=$(probe "${legacy_project}_postgres18-data" nonempty) || die 'Could not safely inspect legacy PG18 database volume.'
 for legacy in "$legacy17" "$legacy18"; do
   case "$legacy" in absent|empty|populated) ;; *) die 'Unexpected legacy volume inspection result.' ;; esac
 done
-target=$(probe "${project}_postgres19-data" version19) || die 'Could not safely inspect PG19 target volume.'
+target=$(probe "$target_db_volume" version19) || die 'Could not safely inspect PG19 target volume.'
 case "$target" in
   absent|empty|ready) ;;
   *) die 'Existing PG19 target is nonempty but is not an initialized PostgreSQL 19 cluster.' ;;

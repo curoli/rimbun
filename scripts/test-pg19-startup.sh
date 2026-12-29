@@ -6,11 +6,13 @@ root=$(mktemp -d)
 suffix=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
 (
  export COMPOSE_DISABLE_ENV_FILE=1
- project="pg19-guard-rimbun-$suffix"
+ legacy_project="pg19-guard-rimbun-$suffix"
+ project="${legacy_project}-pg19"
  export COMPOSE_PROJECT_NAME="$project"
  unset PG18_PREFLIGHT_OK PG18_LEGACY_MIGRATION_CONFIRMED PG19_PREFLIGHT_OK PG19_LEGACY_MIGRATION_CONFIRMED COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_PROFILES
- legacy17="${project}_postgres-data"
- legacy18="${project}_postgres18-data"
+ legacy17="${legacy_project}_postgres-data"
+ legacy18="${legacy_project}_postgres18-data"
+ collision="${project}_postgres18-data"
  target="${project}_postgres19-data"
  source="${project}-source18"
  file=docker-compose.yml
@@ -25,9 +27,11 @@ YAML
  C=(docker compose --env-file /dev/null -p "$project")
  existing_containers=$(docker ps -aq --filter label=com.docker.compose.project="$project")
  existing_source=$(docker ps -aq --filter name="^/${source}$")
- existing_volumes=$(docker volume ls -q --filter name="^$project")
+ existing_volumes=$(docker volume ls -q --filter name="^$legacy_project")
+ existing_legacy_containers=$(docker ps -aq --filter label=com.docker.compose.project="$legacy_project")
  existing_networks=$(docker network ls -q --filter label=com.docker.compose.project="$project")
- test -z "$existing_containers$existing_source$existing_volumes$existing_networks"
+ existing_legacy_networks=$(docker network ls -q --filter label=com.docker.compose.project="$legacy_project")
+ test -z "$existing_containers$existing_source$existing_legacy_containers$existing_volumes$existing_networks$existing_legacy_networks"
  owned_fixture() {
   [ "$(docker volume inspect --format '{{index .Labels "com.fiverays.pg19-fixture"}}' "$1")" = "$project" ]
  }
@@ -43,7 +47,14 @@ YAML
   # Only remove the current target bearing its test project label. A failed
   # inventory is fatal. Neither source volume is part of the Compose file.
   local names
-  names=$(docker volume ls -q --filter name="^$project") || return 1
+  names=$(docker volume ls -q --filter name="^$legacy_project") || return 1
+  if printf '%s\n' "$names" | grep -Fxq "$collision"; then
+   owned_fixture "$collision" || return 1
+   docker volume rm "$collision" >/dev/null || return 1
+  fi
+  local owned
+  owned=$(docker volume ls -q --filter "label=com.docker.compose.project=$project") || return 1
+  for v in $owned; do [ "$v" = "$target" ] || return 1; done
   if printf '%s\n' "$names" | grep -Fxq "$target"; then
    [ "$(docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}' "$target")" = "$project" ] || return 1
   fi
@@ -53,7 +64,7 @@ YAML
   remove_source || return 1
   down_current || return 1
   local names
-  names=$(docker volume ls -q --filter name="^$project") || return 1
+  names=$(docker volume ls -q --filter name="^$legacy_project") || return 1
   for v in "$legacy17" "$legacy18"; do
    if printf '%s\n' "$names" | grep -Fxq "$v"; then
     owned_fixture "$v" || return 1
@@ -76,6 +87,7 @@ YAML
  # Old explicitly PG18 profile references and project-changing args fail closed.
  refused retired-helper 'PG18 startup helper is retired' ./scripts/compose-up-pg18.sh -d postgres
  refused unsafe-args 'Unsupported startup argument' "$guard" -p "$project" -d postgres
+ refused old-project 'PG19 Compose project must end in -pg19' env COMPOSE_PROJECT_NAME="$legacy_project" "$guard" -d postgres
  cat > "$root/unsafe.yaml" <<'YAML'
 services:
   postgres:
@@ -141,6 +153,13 @@ YAML
   refused unsafe-legacy 'Legacy volumes must not be managed' env COMPOSE_FILE="$COMPOSE_FILE:$root/unsafe.yaml" "$guard" -d postgres
  done
  no_target
+ # A collision in the NEW project namespace must be refused even with an
+ # otherwise fresh source. This test must never delete such a user volume.
+ docker volume create --label com.fiverays.pg19-fixture="$project" --label com.docker.compose.project="$project" --label com.docker.compose.volume=postgres18-data "$collision" >/dev/null
+ refused namespace-collision 'PG19 project namespace already contains a legacy volume' "$guard" -d postgres
+ owned_fixture "$collision"
+ docker volume rm "$collision" >/dev/null
+ no_target
  # Clean default must refuse unguarded direct invocation.
  if "${C[@]}" up -d --wait postgres >"$root/direct.log" 2>&1; then echo 'FAIL direct startup bypassed preflight'; exit 1; fi
  test -z "$("${C[@]}" ps -q --status running postgres)"
@@ -161,7 +180,7 @@ YAML
  down_current
  # Test PG17 legacy independently (same volume root as the PG17 image).
  create_legacy17(){
-  docker volume create --label com.fiverays.pg19-fixture="$project" --label com.docker.compose.project="$project" --label com.docker.compose.volume=postgres-data "$legacy17" >/dev/null
+  docker volume create --label com.fiverays.pg19-fixture="$project" --label com.docker.compose.project="$legacy_project" --label com.docker.compose.volume=postgres-data "$legacy17" >/dev/null
   docker run --rm --network none --mount "type=volume,source=$legacy17,target=/fixture" --entrypoint sh postgres:19 -ec 'printf 17 >/fixture/PG_VERSION; printf synthetic >/fixture/marker'
  }
  create_legacy17
@@ -174,7 +193,7 @@ YAML
  docker volume rm "$legacy17" >/dev/null
  # Start a genuine isolated PG18 source with synthetic rows and an identity
  # sequence. It has no exposed ports, and is never part of current Compose.
- docker volume create --label com.fiverays.pg19-fixture="$project" --label com.docker.compose.project="$project" --label com.docker.compose.volume=postgres18-data "$legacy18" >/dev/null
+ docker volume create --label com.fiverays.pg19-fixture="$project" --label com.docker.compose.project="$legacy_project" --label com.docker.compose.volume=postgres18-data "$legacy18" >/dev/null
  start_source(){
   owned_fixture "$legacy18"
   docker run --detach --name "$source" --label com.fiverays.pg19-fixture="$project" --network none \
@@ -204,7 +223,7 @@ YAML
  # Normal Compose discovery must honor project name from a .env file, not
  # accidentally validate the checkout directory's fresh default project.
  mkdir -p "$root/discovery/scripts" "$root/discovery/bin"
- { printf 'name: %s\n' "$project-fallback"; cat "$file"; } > "$root/discovery/$file"
+ sed "s/^name: rimbun-pg19$/name: $legacy_project-fallback-pg19/" "$file" > "$root/discovery/$file"
  cp "$guard" "$root/discovery/scripts/"
  printf 'COMPOSE_PROJECT_NAME=%s\n' "$project" > "$root/discovery/.env"
  cat > "$root/discovery/bin/docker" <<'STUB'
@@ -213,7 +232,7 @@ set -eu
 for arg in "$@"; do
  case "$arg" in up) echo 'Discovery safety stub: startup forbidden' >&2; exit 92;; esac
  case "$arg" in type=volume,source=*)
-  case "$arg" in "type=volume,source=${TEST_DISCOVERY_PROJECT}_"*) ;; *) exit 93;; esac
+  case "$arg" in "type=volume,source=${TEST_DISCOVERY_LEGACY_PROJECT}_"*|"type=volume,source=${TEST_DISCOVERY_PROJECT}_"*) ;; *) exit 93;; esac
  esac
 done
 exec "$TEST_REAL_DOCKER" "$@"
@@ -221,7 +240,8 @@ STUB
  chmod +x "$root/discovery/bin/docker"
  TEST_REAL_DOCKER=$(command -v docker)
  TEST_DISCOVERY_PROJECT=$project
- export TEST_REAL_DOCKER TEST_DISCOVERY_PROJECT
+ TEST_DISCOVERY_LEGACY_PROJECT=$legacy_project
+ export TEST_REAL_DOCKER TEST_DISCOVERY_PROJECT TEST_DISCOVERY_LEGACY_PROJECT
  discovery_start(){
   cd "$root/discovery"
   unset COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_DISABLE_ENV_FILE COMPOSE_ENV_FILES COMPOSE_PROFILES
@@ -260,11 +280,11 @@ YAML
  docker stop "$source" >/dev/null
  remove_source
  cleanup; trap - EXIT
- remaining_volumes=$(docker volume ls -q --filter name="^$project")
+ remaining_volumes=$(docker volume ls -q --filter name="^$legacy_project")
  remaining_containers=$(docker ps -aq --filter label=com.docker.compose.project="$project")
  remaining_source=$(docker ps -aq --filter name="^/${source}$")
  remaining_networks=$(docker network ls -q --filter label=com.docker.compose.project="$project")
  test -z "$remaining_volumes$remaining_containers$remaining_source$remaining_networks"
- echo 'PASS Rimbun: fresh PG19, exact version/path, persistence, invalid target, independent PG17/18 refusal, PG18 logical restore, migration confirmation, protected historical volumes after down -v'
+ echo 'PASS Rimbun: fresh PG19, exact version/path, persistence, invalid target, independent PG17/18 refusal, PG18 logical restore, migration confirmation, protected historical volumes and distinct project labels after down -v'
 )
 rm -rf -- "$root"

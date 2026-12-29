@@ -1,8 +1,11 @@
+name: rimbun-pg19
 services:
   pg19-preflight:
     image: postgres:19
     network_mode: none
     read_only: true
+    tmpfs:
+      - /var/lib/postgresql
     environment:
       PG19_PREFLIGHT_OK: ${PG19_PREFLIGHT_OK:-0}
     entrypoint: ["/bin/sh", "-ec"]

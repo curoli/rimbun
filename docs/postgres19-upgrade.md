@@ -16,11 +16,15 @@ Two previous development storage layouts may exist:
 | 18 | `postgres18-data` | `/var/lib/postgresql` | `/var/lib/postgresql/18/docker` |
 | 19 (new) | `postgres19-data` | `/var/lib/postgresql` | `/var/lib/postgresql/19/docker` |
 
-A tag replacement alone is insufficient. Neither prior volume is defined by the
-current Compose file, so even `down -v` on the **current** project does not
-remove them; it does remove that project's *current* PG19 data and must never
-be run on data-bearing installations. Preserve both older volumes and matching
-repository/configuration revisions. Do not copy their physical files into PG19.
+A tag replacement alone is insufficient. PostgreSQL 19 runs in a **new Compose
+project identity** to protect older project-labeled storage, not merely a new
+volume key. Some Compose versions remove volumes by project label on `down -v`
+even when not declared in the current file. The default new project is
+`rimbun-pg19`, with volume `rimbun-pg19_postgres19-data`; the previous
+`rimbun_postgres-data` and `rimbun_postgres18-data` remain owned by the original
+`rimbun` project. This protects both historical volumes even if a current
+synthetic project runs `down -v`. Never run `down -v` on actual old or new data.
+Preserve both older volumes and matching repository/configuration revisions. Do not copy their physical files into PG19.
 If both PG17 and PG18 contain files, determine which source is authoritative
 from deployment records and approved source checks; do not assume the newer
 major version is the most recent database or merge datasets automatically.
@@ -31,24 +35,33 @@ The helper resolves the Compose project and exact target mounts. It checks both 
 volumes using a networkless utility with read-only mounts and refuses to start
 if either contains files. A nonempty target with an unexpected cluster layout
 also fails closed. PostgreSQL health and the local-docker readiness check verify
-the actual server major and data directory, not just TCP availability. The default Compose dependency rejects accidental
+the actual server major and data directory, not just TCP availability. The
+default Compose dependency rejects accidental
 direct `docker compose up` without the helper. `rimbunctl` local-docker
 bootstrap calls this helper. The helper requires Python 3 and Docker Compose.
 Do not set its internal startup marker by hand. The helper uses ordinary
 Compose project/file/`.env` discovery; choose `COMPOSE_PROJECT_NAME` and
 `COMPOSE_FILE` in the environment rather than passing project/file flags to the
-helper. For an existing installation, the project name **must match** its
-original Compose project (inspect the old container's
-`com.docker.compose.project` label and mount names). A renamed checkout may
-otherwise resolve a different, fresh project. The helper rejects unsupported
+helper. For an existing installation, identify the previous project's exact
+name using the old container's `com.docker.compose.project` label and mounts.
+Then set the new project name to that name plus `-pg19`, e.g.
+`COMPOSE_PROJECT_NAME=custom-rimbun-pg19` for previous `custom-rimbun`. The
+helper requires this suffix and derives the old namespace by stripping it;
+use the same new project name for **all** PG19 Compose/rimbunctl commands. A
+fresh install can use the default `rimbun-pg19` even in a renamed checkout.
+If the old project name itself ended in `-pg19`, append the suffix again.
+Do not use the old project name as a selector with the new Compose file.
+The helper fails closed if the proposed new project already owns unexpected
+volumes or its target volume has unexpected labels. The helper rejects unsupported
 storage, PGDATA, non-loopback ports and PostgreSQL command overrides; review custom deployment
 settings explicitly. The retired `compose-up-pg18.sh` path fails closed with
-upgrade guidance; update any custom local-docker bootstrap command explicitly. Alternate test ports belong only to disposable override
+upgrade guidance; update any custom local-docker bootstrap command explicitly.
+Alternate test ports belong only to disposable override
 configurations, not the normal rimbunctl profile.
 
 After an explicitly authorized backup/restore and verification, start
 with `PG19_LEGACY_MIGRATION_CONFIRMED=1 ./scripts/compose-up-pg19.sh -d --wait postgres`
-using the exact project containing the restored target volume. This flag is an
+using the exact suffixed PG19 project containing the restored target volume. This flag is an
 operator confirmation, not evidence that the dump or contents were checked;
 the helper additionally requires a PG19 target data directory initialized in
 the new volume. Do not use the flag to initialize a blank replacement database.
@@ -57,7 +70,7 @@ volumes, and confirm their resolved names. Use an isolated restore project
 first; if preparing the intended default target volume explicitly, an operator
 may start **only** the target `postgres` service with dependency startup disabled
 (`docker compose up -d --wait --no-deps postgres`), after checking the exact
-project and volume names. This is a migration-preparation step, not normal
+new project and volume names. This is a migration-preparation step, not normal
 startup; it must never be used on an unverified project. Restore/verify the
 database before enabling the normal startup helper or any app service. Preserve
 the source-version Compose configuration and matching original volumes for rollback.
@@ -79,7 +92,8 @@ ports to loopback only.
 
 1. Rehearse on synthetic data and then on an approved protected backup in an
    isolated staging environment. Record exact application revision, source/target
-   versions/image digests, duration, storage and health. Verify a backup from the actual PostgreSQL 17 or 18 source can be restored
+   versions/image digests, duration, storage and health. Verify a backup from
+   the actual PostgreSQL 17 or 18 source can be restored
    independently before attempting cutover. Review the [PostgreSQL 19 release
    notes](https://www.postgresql.org/docs/19/release-19.html) (and intervening
    [18 release notes](https://www.postgresql.org/docs/18/release-18.html) if
@@ -95,7 +109,8 @@ ports to loopback only.
    operator. Record the maintenance start and exact source version.
 3. Create a restricted backup directory on protected independent storage
    (directories mode 0700, files 0600; no application content or passwords in
-   CI logs). Use PostgreSQL 19 client tools connected to the selected PG17 or PG18 source. Capture roles and
+   CI logs). Use PostgreSQL 19 client tools connected to the selected PG17 or
+   PG18 source. Capture roles and
    tablespaces with `pg_dumpall --globals-only`, each database with
    `pg_dump --format=custom --create`, and cluster configuration and service
    settings separately. Capture the full database inventory; never omit
@@ -185,8 +200,10 @@ source retention and post-restore read/write checks. The guarded startup helper
 is separately validated with disposable old/new volumes, independent PG17/PG18
 refusal, PG19 invalid-target detection, an actual PG18 logical dump using the
 PG19 client, restore and sequence check, and retention of both historical
-volumes after current `down -v`. The source PG18 container is restarted and
-checked independently. CI runs the full application test suite against PG19. Development defaults
+volumes bearing their original distinct Compose project labels after current
+`down -v`. The guard also refuses old or colliding project identities. The source PG18 container is restarted and
+checked independently. CI runs the full application test suite against PG19.
+Development defaults
 and a real native production cutover are separate decisions. No real-data
 migration or removal of legacy volumes is authorized by accepting these
 repository changes.
