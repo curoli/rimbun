@@ -1,35 +1,41 @@
 services:
-  pg18-preflight:
-    image: postgres:18
+  pg19-preflight:
+    image: postgres:19
     network_mode: none
     read_only: true
     environment:
-      PG18_PREFLIGHT_OK: ${PG18_PREFLIGHT_OK:-0}
+      PG19_PREFLIGHT_OK: ${PG19_PREFLIGHT_OK:-0}
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
-        if [ "$${PG18_PREFLIGHT_OK}" != 1 ]; then
-          printf '%s\n' 'Start via ./scripts/compose-up-pg18.sh; legacy data must be migrated explicitly.' >&2
+        if [ "$${PG19_PREFLIGHT_OK}" != 1 ]; then
+          printf '%s\n' 'Start via ./scripts/compose-up-pg19.sh; legacy data must be migrated explicitly.' >&2
           exit 1
         fi
   postgres:
-    image: postgres:18
+    image: postgres:19
     environment:
       POSTGRES_DB: rimbun
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     depends_on:
-      pg18-preflight:
+      pg19-preflight:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - postgres18-data:/var/lib/postgresql
+      - postgres19-data:/var/lib/postgresql
     healthcheck:
-      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d rimbun]
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" &&
+          version=$$(PGPASSWORD="$${POSTGRES_PASSWORD}" psql -XAt -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -c 'SHOW server_version_num') &&
+          test "$$((version / 10000))" = 19 &&
+          test "$$(PGPASSWORD="$${POSTGRES_PASSWORD}" psql -XAt -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -c 'SHOW data_directory')" = /var/lib/postgresql/19/docker
       interval: 3s
       timeout: 3s
       retries: 20
 
 volumes:
-  postgres18-data:
+  postgres19-data:

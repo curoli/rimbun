@@ -64,12 +64,12 @@ What is still intentionally incomplete:
 ### 1. Start Postgres
 
 ```bash
-./scripts/compose-up-pg18.sh -d
+./scripts/compose-up-pg19.sh -d --wait
 ```
 
-This starts PostgreSQL 18 with its own new named volume. If an earlier PG17
+This starts PostgreSQL 19 with its own new named volume. If an earlier PG17 or PG18
 installation contains data, startup refuses until it has been migrated and
-verified; follow the [upgrade runbook](docs/postgres18-upgrade.md).
+verified; follow the [upgrade runbook](docs/postgres19-upgrade.md).
 Use the helper rather than direct `docker compose up`. Existing `docker
 compose ps`, `exec`, `stop` and `down` commands still work.
 
@@ -466,7 +466,7 @@ Example configuration:
 ```toml
 [fragments.local-docker.services.db]
 workdir = "."
-bootstrap = "./scripts/compose-up-pg18.sh -d postgres"
+bootstrap = "./scripts/compose-up-pg19.sh -d --wait postgres"
 run = "docker compose logs -f postgres"
 stop = "docker compose stop postgres >/dev/null"
 

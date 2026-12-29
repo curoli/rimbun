@@ -546,7 +546,7 @@ fn builtin_registry() -> ConfigRegistry {
                 "db".to_owned(),
                 ServiceConfig {
                     workdir: Some(".".to_owned()),
-                    bootstrap: Some("./scripts/compose-up-pg18.sh -d postgres".to_owned()),
+                    bootstrap: Some("./scripts/compose-up-pg19.sh -d --wait postgres".to_owned()),
                     run: Some("docker compose logs -f postgres".to_owned()),
                     stop: Some("docker compose stop postgres >/dev/null".to_owned()),
                     depends_on: Some(vec![]),
@@ -2335,7 +2335,7 @@ fn service_ready(paths: &Paths, profile: &ResolvedProfile, service: ServiceName)
                 return Ok(false);
             }
             let output = shell_command(
-                "docker compose exec -T -e PGPASSWORD=postgres postgres psql -h 127.0.0.1 -U postgres -d postgres -tAc \"SELECT current_setting('server_version_num')::integer / 10000 = 18 AND current_setting('data_directory') = '/var/lib/postgresql/18/docker'\"",
+                "docker compose exec -T -e PGPASSWORD=postgres postgres psql -h 127.0.0.1 -U postgres -d postgres -tAc \"SELECT current_setting('server_version_num')::integer / 10000 = 19 AND current_setting('data_directory') = '/var/lib/postgresql/19/docker'\"",
                 &paths.repo_root,
                 &profile.env,
             )
