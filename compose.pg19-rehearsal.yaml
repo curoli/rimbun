@@ -1,0 +1,26 @@
+# Explicit synthetic-only PG19 development rehearsal; not a default override.
+name: rimbun-pg19-rehearsal
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_DB: rimbun
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:55491:5432"
+    volumes:
+      - postgres19-rehearsal-data:/var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U postgres -d rimbun &&
+          version=$$(PGPASSWORD=postgres psql -XAt -h 127.0.0.1 -U postgres -d rimbun -c 'SHOW server_version_num') &&
+          test "$$((version / 10000))" = 19 &&
+          test "$$(PGPASSWORD=postgres psql -XAt -h 127.0.0.1 -U postgres -d rimbun -c 'SHOW data_directory')" = /var/lib/postgresql/19/docker
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  postgres19-rehearsal-data:

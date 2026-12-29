@@ -1,4 +1,8 @@
-# PostgreSQL 17 → 18 upgrade runbook
+# PostgreSQL 17 → 18 upgrade runbook (historical)
+
+> The current repository defaults to PostgreSQL 19. This document describes the prior
+> PG18 repository revision and must not be used to start a database from the current
+> checkout. For current instructions, see [PostgreSQL 19 upgrade](postgres19-upgrade.md).
 
 Do **not** merge the tag-only Dependabot PR #21 as a migration. This runbook is a
 planning and rehearsal aid, not authorization to upgrade any deployed database.

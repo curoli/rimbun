@@ -64,14 +64,18 @@ What is still intentionally incomplete:
 ### 1. Start Postgres
 
 ```bash
-./scripts/compose-up-pg18.sh -d
+./scripts/compose-up-pg19.sh -d --wait
 ```
 
-This starts PostgreSQL 18 with its own new named volume. If an earlier PG17
-installation contains data, startup refuses until it has been migrated and
-verified; follow the [upgrade runbook](docs/postgres18-upgrade.md).
-Use the helper rather than direct `docker compose up`. Existing `docker
-compose ps`, `exec`, `stop` and `down` commands still work.
+This starts PostgreSQL 19 in a **distinct Compose project** named `rimbun-pg19`
+with its own new named volume. If the previous project was not named `rimbun`,
+set `COMPOSE_PROJECT_NAME` to its original name plus `-pg19` for all new
+Compose and rimbunctl commands. If either the PG17 or PG18 legacy volume in the
+original project contains data, startup refuses until the new target has been
+restored and verified; follow the [upgrade runbook](docs/postgres19-upgrade.md).
+Use the helper rather than direct `docker compose up`. `docker compose ps`,
+`exec`, `stop` and `down` now address the new project; use the previous
+repository/configuration for old versions. Never run `down -v` on real data.
 
 ### 2. Create local environment configuration
 
@@ -466,7 +470,7 @@ Example configuration:
 ```toml
 [fragments.local-docker.services.db]
 workdir = "."
-bootstrap = "./scripts/compose-up-pg18.sh -d postgres"
+bootstrap = "./scripts/compose-up-pg19.sh -d --wait postgres"
 run = "docker compose logs -f postgres"
 stop = "docker compose stop postgres >/dev/null"
 

@@ -9,21 +9,21 @@ permissions:
   contents: read
 
 jobs:
-  pg18-startup:
-    name: PostgreSQL 18 startup guard
+  pg19-startup:
+    name: PostgreSQL 19 startup guard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ./scripts/test-pg18-startup.sh
+      - run: ./scripts/test-pg19-startup.sh
 
   rust:
     name: Rust tests and Clippy
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_DB: rimbun_test
           POSTGRES_USER: postgres
@@ -50,8 +50,8 @@ jobs:
       - name: Workspace tests including backend crash and restart recovery
         # Process recovery waits for the real 60-second worker lease to expire.
         timeout-minutes: 15
-        run: cargo test --workspace -- --test-threads=1
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo test --workspace --locked -- --test-threads=1
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   web:
     name: Web build
